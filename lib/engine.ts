@@ -6,7 +6,7 @@ import type { Settings } from "./config";
 import type { Candle, Direction } from "./types";
 import { fetchLatestCandles, fetchCandlesRange, fetchPrice } from "./provider";
 import { slipPrice, replayCandles, closeMath } from "./paper";
-import { ZONE_DEFAULTS, TRIGGER_DEFAULTS, buildZones, evaluateTrigger, inCooldown, planEntry, costsFromSettings, resample, type Setup } from "./retest";
+import { ZONE_DEFAULTS, TRIGGER_DEFAULTS, buildZones, evaluateTrigger, inCooldown, planEntry, costsFromSettings, resample, summarizeScan, type Setup } from "./retest";
 import { loadAccount, markOpen } from "./account";
 import { sendTelegram } from "./telegram";
 import { fmtPrice, fmtUsd } from "./format";
@@ -122,6 +122,15 @@ export async function runTick(now = Date.now()) {
   return { ok, notes };
 }
 
+async function saveScan(db: Db, sym: string, blocked: boolean, detail: unknown) {
+  try {
+    await db`insert into scan_status (symbol, updated_at, blocked, detail) values (${sym}, now(), ${blocked}, ${JSON.stringify(detail)}::jsonb)
+      on conflict (symbol) do update set updated_at = now(), blocked = excluded.blocked, detail = excluded.detail`;
+  } catch {
+    // status is informational: a missing table (migration not run yet) must never stop detection
+  }
+}
+
 async function detectForSymbol(db: Db, s: Settings, sym: string, all: Candle[], htfAll: Candle[], now: number, msgs: string[]) {
   const tfMs = s.timeframeMin * MIN;
   const HOUR = 60 * MIN;
@@ -131,7 +140,10 @@ async function detectForSymbol(db: Db, s: Settings, sym: string, all: Candle[], 
   const qh = checkCandles(htfAll, { tfMs: HOUR, now, window: 48, maxLagMs: 2 * HOUR + 5 * MIN, maxJumpPct: 30 });
   const reasons = [...(q.ok ? [] : q.reasons.map((r) => `${s.timeframeMin}m: ${r}`)), ...(qh.ok ? [] : qh.reasons.map((r) => `1h: ${r}`))];
   await recordHealth(db, s, sym, reasons, msgs);
-  if (reasons.length) return;
+  if (reasons.length) {
+    await saveScan(db, sym, true, { summary: `Scan blocked by the data check: ${reasons.join("; ")}`, reasons });
+    return;
+  }
   const closed = q.closed;
 
   const zoneMs = s.zoneTfMin * MIN;
@@ -143,6 +155,7 @@ async function detectForSymbol(db: Db, s: Settings, sym: string, all: Candle[], 
   const ev = built.zones.length ? evaluateTrigger(built.zones, built.atrNow, closed.slice(-(Math.max(tp.approachBars, tp.volLookback) + 2)), tfMs, zp, tp, costs) : { setup: null as Setup | null, skipped: [] };
 
   await logForecasts(db, s, sym, closed, ev.setup, now);
+  await saveScan(db, sym, false, summarizeScan(built.zones, closed[closed.length - 1].c, ev.skipped, !!ev.setup, s.minPriorBounces));
   const st = ev.setup;
   if (!st) return; // "no clear edge": silence is the normal outcome
   if (st.dir === "long" ? !s.allowLong : !s.allowShort) return;

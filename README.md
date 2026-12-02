@@ -103,3 +103,7 @@ The engine no longer looks for tight ranges or swing patterns. Every tick (1 min
 - **Scorecard** (Portfolio page): closed paper trades from setups, win rate with a 95% range, the average break-even win rate after costs, average win/loss, expectancy, and the setups that were skipped, grouped by reason (missed signals). Until 100 closed trades it says INSUFFICIENT EVIDENCE and makes no claim. Even past that it never says the strategy works; paper fills have no queue, partial fills or outages.
 - Daily loss limit, risk-per-trade and fees must each be confirmed by you before entries open or results mean anything.
 - Not built: margin/liquidation simulation and live funding rates. Stage C (live execution) does not exist and needs your explicit approval later.
+
+## "Why is it quiet?" status
+
+Every tick the engine writes one row per symbol to `scan_status` (run `sql/007_scan_status.sql`): zones found, which are eligible (enough earlier bounces), the nearest ones with distance and bounce count, and the reason the last candidate was rejected. The Portfolio page shows it under "What the engine sees now". If the data check blocks a scan, it says so there. This is status only; an eligible zone is a place to watch, not a prediction.

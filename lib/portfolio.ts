@@ -23,7 +23,7 @@ export async function buildPortfolio() {
   const db = sql();
   const s = await loadSettings();
   const now = Date.now();
-  const [openRows, closedRows, pnlRows, eqRows, eng, alertCount, repTrades, funnel] = await Promise.all([
+  const [openRows, closedRows, pnlRows, eqRows, eng, alertCount, repTrades, funnel, scanRows] = await Promise.all([
     db`select *, (extract(epoch from opened_at) * 1000)::bigint as opened_ms from paper_trades where status = 'open' order by id desc`,
     db`select *, (extract(epoch from opened_at) * 1000)::bigint as opened_ms, (extract(epoch from closed_at) * 1000)::bigint as closed_ms from paper_trades where status = 'closed' order by closed_at desc limit 200`,
     db`select realized_pnl from paper_trades where status = 'closed' order by closed_at asc limit 5000`,
@@ -32,6 +32,7 @@ export async function buildPortfolio() {
     db`select count(*) as n from retest_setups where detected_at > now() - interval '24 hours'`,
     db`select t.realized_pnl, t.direction, t.symbol, r.break_even_win_rate from paper_trades t left join retest_setups r on r.id = t.setup_id where t.status = 'closed' and t.setup_id is not null order by t.closed_at asc limit 5000`,
     db`select paper_state, paper_note, count(*) as n from retest_setups group by paper_state, paper_note`,
+    db`select symbol, blocked, detail, (extract(epoch from updated_at) * 1000)::bigint as updated_ms from scan_status order by symbol`.catch(() => [] as Row[]),
   ]);
   const acct = await loadAccount(s.startingBalance);
 
@@ -113,6 +114,7 @@ export async function buildPortfolio() {
     },
     stats,
     report,
+    scan: scanRows.map((r: Row) => ({ symbol: String(r.symbol), blocked: !!r.blocked, updatedMs: Number(r.updated_ms), summary: String(r.detail?.summary ?? ""), nearest: Array.isArray(r.detail?.nearest) ? r.detail.nearest : [] })),
     haltEntries: s.haltEntries,
     riskConfirmed: s.riskConfirmed,
     costsConfirmed: s.costsConfirmed,

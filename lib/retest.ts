@@ -470,3 +470,39 @@ export function planEntry(a: {
   notional = Math.floor(notional * 100) / 100;
   return { ok: true, fill, units: notional / fill, notional, entryFee: (notional * costs.takerFeePct) / 100, stopPct, targetPct, eco, riskUsd: (notional * eco.netLossPct) / 100, cappedBy };
 }
+
+// ============================ scan status (why is it quiet?) ============================
+// A compact, plain-language account of the latest check, so silence can be told apart from a fault.
+export interface ScanZoneInfo { low: number; high: number; side: "support" | "resistance"; distancePct: number; priorBounces: number; needed: number; qualifies: boolean }
+export interface ScanStatus {
+  price: number;
+  zonesFound: number;
+  qualifying: number;
+  nearest: ScanZoneInfo[];
+  lastSkips: { reason: string; detail: string }[];
+  setupFired: boolean;
+  summary: string;
+}
+
+export function summarizeScan(zones: Zone[], price: number, skipped: { reason: string; detail: string }[], setupFired: boolean, minPriorBounces: number): ScanStatus {
+  const info: ScanZoneInfo[] = zones.map((z) => {
+    const support = price >= z.mid; // price above the zone: it can act as support
+    const n = priorBounces(z, support ? "above" : "below").n;
+    const gap = price > z.high ? price - z.high : price < z.low ? z.low - price : 0;
+    return { low: z.low, high: z.high, side: support ? "support" : "resistance", distancePct: (gap / price) * 100, priorBounces: n, needed: minPriorBounces, qualifies: n >= minPriorBounces };
+  });
+  info.sort((a, b) => a.distancePct - b.distancePct);
+  const qualifying = info.filter((z) => z.qualifies).length;
+  const nq = info.filter((z) => z.qualifies).sort((a, b) => a.distancePct - b.distancePct)[0];
+  const fmt = (n: number) => (n >= 100 ? n.toFixed(2) : n.toPrecision(5));
+  let summary: string;
+  if (setupFired) summary = "A setup fired on the latest candle.";
+  else if (!zones.length) summary = "No zones found in the recent 1h/4h history.";
+  else if (!qualifying) summary = `${zones.length} zone(s) found, but none has ${minPriorBounces} earlier bounce(s) yet, so nothing is eligible.`;
+  else {
+    const near = nq!;
+    summary = `${qualifying} eligible zone(s). Nearest: ${near.side} ${fmt(near.low)}-${fmt(near.high)}, ${near.distancePct.toFixed(2)}% from price, ${near.priorBounces} earlier bounce(s). Waiting for price to reach it and print a confirmed rejection.`;
+    if (skipped.length) summary += ` Last candidate rejected: ${skipped[0].detail}`;
+  }
+  return { price, zonesFound: zones.length, qualifying, nearest: info.slice(0, 4), lastSkips: skipped.slice(0, 3), setupFired, summary };
+}

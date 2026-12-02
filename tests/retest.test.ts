@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
   COSTS_PLACEHOLDER, TRIGGER_DEFAULTS, ZONE_DEFAULTS, atrSeries, buildZones, evaluateTrigger, expectancyPct, findPivots,
-  inCooldown, positionSize, priorBounces, resample, tradeEconomics, planEntry, costsFromSettings, type Zone,
+  inCooldown, positionSize, priorBounces, resample, tradeEconomics, planEntry, costsFromSettings, summarizeScan, type Zone,
 } from "../lib/retest.ts";
 
 const H = 3600000;
@@ -224,4 +224,24 @@ console.log("retest tests passed");
   assert.ok(sh.ok && sh.fill < 99.95, "short sells below the quote");
   assert.ok(Math.abs(costsFromSettings({ ...costs, fundingPctPer8h: 0.01, maxHoldMinutes: 240 }).fundingPct - 0.005) < 1e-12);
   console.log("plan entry tests passed");
+}
+
+// ---- summarizeScan ----
+{
+  const mk = (low: number, high: number, bounces: number): any => ({
+    low, high, mid: (low + high) / 2, firstIdx: 0, pivots: 3,
+    visits: Array.from({ length: bounces }, (_, i) => ({ startIdx: i * 10, endIdx: i * 10 + 5, approach: "above", outcome: "bounce", reactionAtr: 1 })),
+  });
+  const none = summarizeScan([], 100, [], false, 2);
+  assert.ok(none.summary.startsWith("No zones"));
+  const few = summarizeScan([mk(95, 96, 1)], 100, [], false, 2);
+  assert.equal(few.qualifying, 0);
+  assert.ok(few.summary.includes("none has 2 earlier bounce"));
+  const ok = summarizeScan([mk(90, 91, 3), mk(97, 98, 2)], 100, [{ reason: "chased", detail: "already ran" }], false, 2);
+  assert.equal(ok.qualifying, 2);
+  assert.equal(ok.nearest[0].low, 97, "sorted by distance");
+  assert.ok(Math.abs(ok.nearest[0].distancePct - 2) < 1e-9);
+  assert.ok(ok.summary.includes("Waiting") && ok.summary.includes("already ran"));
+  assert.ok(summarizeScan([mk(97, 98, 2)], 100, [], true, 2).summary.startsWith("A setup fired"));
+  console.log("scan status tests passed");
 }

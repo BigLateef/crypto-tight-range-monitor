@@ -111,6 +111,18 @@ export default function Portfolio() {
         <div className="stat"><div className="k">Largest drawdown</div><div className="v num">{st.closedCount || st.maxDrawdownUsd ? fmtPct(st.maxDrawdownPct, 1) : "-"}</div></div>
       </div>
 
+      <h2>What the engine sees now</h2>
+      {d.scan.length === 0 && <div className="empty">No scan status yet. It appears after the next engine tick (run sql/007 if this stays empty).</div>}
+      {d.scan.map((x: any) => (
+        <div className="row" key={x.symbol}>
+          <div className="head"><span className="sym">{x.symbol}</span><span className="muted" style={{ fontSize: 13 }}>checked {fmtDuration(Math.max(0, d.now - x.updatedMs))} ago</span></div>
+          <div style={{ fontSize: 14 }}>{x.blocked ? "⚠️ " : ""}{x.summary}</div>
+          {x.nearest.slice(0, 3).map((z: any, i: number) => (
+            <div className="muted num" style={{ fontSize: 13 }} key={i}>{z.side} {fmtPrice(z.low)} - {fmtPrice(z.high)}: {z.distancePct.toFixed(2)}% away, {z.priorBounces}/{z.needed} bounces{z.qualifies ? " (eligible)" : ""}</div>
+          ))}
+        </div>
+      ))}
+
       <h2>Scorecard (paper results vs break-even)</h2>
       <div className="banner">{d.report.verdict}</div>
       <div className="kv num">
